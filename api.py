@@ -17,6 +17,9 @@ Endpoints:
   POST /supplier     - Supplier evaluation
   POST /fmea         - FMEA analysis
   GET  /health       - Health check
+
+Skills (structured function-calling outputs):
+  POST /skills/occurrences/root-cause  - Root cause analysis (RootCauseItem[])
 """
 
 import logging
@@ -36,6 +39,7 @@ from agent import (
     generate_audit_plan,
     run,
 )
+from skills import suggest_root_cause
 
 logging.basicConfig(
     level=logging.INFO,
@@ -206,6 +210,41 @@ def fmea(req: FMEARequest):
         return result.model_dump(exclude_none=True)
     except Exception as e:
         logger.error("Error in /fmea: %s", e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ---------------------------------------------------------------------------
+# Skills routes (structured function-calling outputs)
+# ---------------------------------------------------------------------------
+
+class RootCauseSkillRequest(BaseModel):
+    description: str
+    tipo: Optional[str] = None
+    departamento: Optional[str] = None
+    occurrence_id: Optional[str] = None
+    language: str = "pt-BR"
+
+
+@app.post("/skills/occurrences/root-cause")
+def skills_root_cause(req: RootCauseSkillRequest):
+    """Structured root cause analysis (Ishikawa 6M) via function calling.
+    Returns typed RootCauseItem[] instead of plain text."""
+    logger.info("POST /skills/occurrences/root-cause occurrence_id=%s", req.occurrence_id)
+    try:
+        result = suggest_root_cause(
+            description=req.description,
+            tipo=req.tipo,
+            departamento=req.departamento,
+            occurrence_id=req.occurrence_id,
+            language=req.language,
+        )
+        if result.error:
+            raise HTTPException(status_code=500, detail=result.error)
+        return result.model_dump(exclude_none=True)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Error in /skills/occurrences/root-cause: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
 
 
